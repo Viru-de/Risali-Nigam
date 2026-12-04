@@ -2,6 +2,7 @@
 import "dotenv/config";
 import fs4 from "node:fs";
 import path4 from "node:path";
+import { fileURLToPath } from "node:url";
 import express2 from "express";
 
 // server/db.ts
@@ -2523,6 +2524,8 @@ function createApiRouter() {
 }
 
 // server.ts
+var __filename = fileURLToPath(import.meta.url);
+var __dirname = path4.dirname(__filename);
 async function startServer() {
   ensureUploadDirs();
   await initDatabase();
@@ -2583,14 +2586,21 @@ async function startServer() {
     });
     app.use(vite.middlewares);
   } else {
-    const distDir = path4.resolve(process.cwd(), "dist");
+    const distDir = path4.join(__dirname, "dist");
     app.use(express2.static(distDir, { maxAge: "1d" }));
-    app.get("*", (_req, res) => {
+    app.get("*", (req, res) => {
+      if (req.path.startsWith("/api/") || req.path.startsWith("/health")) {
+        return res.status(404).json({ error: "API route not found" });
+      }
       const indexHtml = path4.join(distDir, "index.html");
       if (fs4.existsSync(indexHtml)) {
         res.sendFile(indexHtml);
       } else {
-        res.status(404).send("Production build not found. Run npm run build first.");
+        res.status(503).json({
+          error: "Production build not found. Run npm run build first.",
+          path: req.path,
+          distDir
+        });
       }
     });
   }
