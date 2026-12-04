@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import mysql from 'mysql2/promise';
 import { DatabaseSync } from 'node:sqlite';
 
@@ -354,6 +355,26 @@ export async function initDatabase(): Promise<void> {
             `ALTER TABLE candidates ADD COLUMN political_party VARCHAR(160) NULL DEFAULT NULL AFTER nagar_nigam_name`
           );
         }
+        const envEmail = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
+        const envPassword = (process.env.ADMIN_PASSWORD || '').trim();
+        if (envEmail && envPassword) {
+          const [existingAdmins] = await conn.query<mysql.RowDataPacket[]>(
+            'SELECT id FROM admin_users WHERE email = ?',
+            [envEmail]
+          );
+          if (existingAdmins.length === 0) {
+            const salt = crypto.randomBytes(16).toString('hex');
+            const derived = crypto.scryptSync(envPassword, salt, 64).toString('hex');
+            const passwordHash = `${salt}:${derived}`;
+            const now = new Date().toISOString().slice(0, 19).replace('T', ' ');
+            await conn.query(
+              `INSERT INTO admin_users (email, name, password_hash, is_active, last_login_at, created_at, updated_at)
+               VALUES (?, 'Klyia Super Admin', ?, 1, NULL, ?, ?)`,
+              [envEmail, passwordHash, now, now]
+            );
+            console.log('[db] Seeded initial Super Admin from environment ADMIN_EMAIL:', envEmail);
+          }
+        }
       } finally {
         conn.release();
       }
@@ -383,6 +404,23 @@ export async function initDatabase(): Promise<void> {
   const offCols = sqliteDb.prepare(`PRAGMA table_info(offers)`).all() as Array<{ name: string }>;
   if (!offCols.some((col) => col.name === 'terms_confirmed')) {
     sqliteDb.exec(`ALTER TABLE offers ADD COLUMN terms_confirmed INTEGER NOT NULL DEFAULT 1`);
+  }
+
+  const envEmail = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
+  const envPassword = (process.env.ADMIN_PASSWORD || '').trim();
+  if (envEmail && envPassword && sqliteDb) {
+    const existing = sqliteDb.prepare('SELECT id FROM admin_users WHERE email = ?').get(envEmail);
+    if (!existing) {
+      const salt = crypto.randomBytes(16).toString('hex');
+      const derived = crypto.scryptSync(envPassword, salt, 64).toString('hex');
+      const passwordHash = `${salt}:${derived}`;
+      const now = new Date().toISOString().slice(0, 19).replace('T', ' ');
+      sqliteDb.prepare(
+        `INSERT INTO admin_users (email, name, password_hash, is_active, last_login_at, created_at, updated_at)
+         VALUES (?, 'Klyia Super Admin', ?, 1, NULL, ?, ?)`
+      ).run(envEmail, passwordHash, now, now);
+      console.log('[db] Seeded initial SQLite Super Admin from environment ADMIN_EMAIL:', envEmail);
+    }
   }
 
   console.log('[db] Connected to embedded relational SQLite database:', dbFilePath);

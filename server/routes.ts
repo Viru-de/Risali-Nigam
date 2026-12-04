@@ -244,44 +244,20 @@ export function createApiRouter(): express.Router {
       const envCreds = getEnvAdminCredentials();
       const now = sqlNowUtc();
 
-      if (envCreds) {
-        const emailMatch = constantTimeStringMatch(email, envCreds.email);
-        const passMatch = constantTimeStringMatch(password, envCreds.password);
-        if (!emailMatch || !passMatch) {
-          res.status(401).json({ error: 'Invalid Super Admin credentials.' });
-          return;
-        }
-        let admin = await db.queryOne<{ id: number; email: string; name: string }>(
-          'SELECT id, email, name FROM admin_users WHERE email = ?',
+      // If envCreds match this email, ensure admin record exists in DB
+      if (envCreds && constantTimeStringMatch(email, envCreds.email)) {
+        let existing = await db.queryOne<{ id: number; password_hash: string }>(
+          'SELECT id, password_hash FROM admin_users WHERE email = ?',
           [envCreds.email]
         );
-        if (!admin) {
+        if (!existing) {
           const passwordHash = hashPassword(envCreds.password);
-          const inserted = await db.execute(
+          await db.execute(
             `INSERT INTO admin_users (email, name, password_hash, is_active, last_login_at, created_at, updated_at)
              VALUES (?, 'Klyia Super Admin', ?, 1, ?, ?, ?)`,
             [envCreds.email, passwordHash, now, now, now]
           );
-          admin = { id: inserted.insertId, email: envCreds.email, name: 'Klyia Super Admin' };
-        } else {
-          await db.execute('UPDATE admin_users SET last_login_at = ?, updated_at = ? WHERE id = ?', [
-            now,
-            now,
-            admin.id,
-          ]);
         }
-
-        await logAudit({
-          adminUserId: admin.id,
-          action: 'ADMIN_LOGIN',
-          entityType: 'admin_users',
-          entityId: admin.id,
-          req,
-        });
-
-        const token = createSessionToken({ id: Number(admin.id), email: admin.email });
-        res.json({ token, admin: { id: Number(admin.id), email: admin.email, name: admin.name } });
-        return;
       }
 
       const admin = await db.queryOne<{
@@ -292,7 +268,17 @@ export function createApiRouter(): express.Router {
         is_active: number;
       }>('SELECT id, email, name, password_hash, is_active FROM admin_users WHERE email = ?', [email]);
 
-      if (!admin || Number(admin.is_active) !== 1 || !verifyPassword(password, admin.password_hash)) {
+      let passwordValid = false;
+      if (admin && Number(admin.is_active) === 1 && admin.password_hash) {
+        passwordValid = verifyPassword(password, admin.password_hash);
+      }
+
+      // Fallback check against envCreds if database password hash verification failed but envCreds match
+      if (!passwordValid && envCreds && constantTimeStringMatch(email, envCreds.email) && constantTimeStringMatch(password, envCreds.password)) {
+        passwordValid = true;
+      }
+
+      if (!admin || Number(admin.is_active) !== 1 || !passwordValid) {
         res.status(401).json({ error: 'Invalid email or password.' });
         return;
       }
@@ -319,6 +305,57 @@ export function createApiRouter(): express.Router {
     } catch (err) {
       console.error('[login]', err);
       res.status(500).json({ error: 'Login failed due to a server error.' });
+    }
+  });
+
+  router.post('/admin/reset-password', authLimiter, async (req, res) => {
+    try {
+      const email = String(req.body?.email || '').trim().toLowerCase();
+      const newPassword = String(req.body?.newPassword || '');
+      const resetSecret = String(req.body?.resetSecret || req.body?.adminPassword || '').trim();
+
+      const envCreds = getEnvAdminCredentials();
+      const isEnvAuthorized = envCreds && constantTimeStringMatch(email, envCreds.email) && constantTimeStringMatch(resetSecret, envCreds.password);
+
+      if (!isEnvAuthorized) {
+        res.status(403).json({ error: 'Unauthorized password reset request. Provide valid admin credentials.' });
+        return;
+      }
+
+      if (newPassword.length < 8) {
+        res.status(400).json({ error: 'New password must be at least 8 characters long.' });
+        return;
+      }
+
+      const admin = await db.queryOne<{ id: number }>('SELECT id FROM admin_users WHERE email = ?', [email]);
+      const newHash = hashPassword(newPassword);
+      const now = sqlNowUtc();
+
+      if (!admin) {
+        await db.execute(
+          `INSERT INTO admin_users (email, name, password_hash, is_active, last_login_at, created_at, updated_at)
+           VALUES (?, 'Klyia Super Admin', ?, 1, ?, ?, ?)`,
+          [email, newHash, now, now, now]
+        );
+      } else {
+        await db.execute('UPDATE admin_users SET password_hash = ?, updated_at = ? WHERE id = ?', [
+          newHash,
+          now,
+          admin.id,
+        ]);
+      }
+
+      await logAudit({
+        action: 'ADMIN_PASSWORD_RESET',
+        entityType: 'admin_users',
+        details: { email },
+        req,
+      });
+
+      res.json({ ok: true, message: 'Super Admin password updated successfully.' });
+    } catch (err) {
+      console.error('[reset-password]', err);
+      res.status(500).json({ error: 'Failed to reset admin password.' });
     }
   });
 

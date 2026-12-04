@@ -8,6 +8,7 @@ import express2 from "express";
 // server/db.ts
 import fs from "node:fs";
 import path from "node:path";
+import crypto from "node:crypto";
 import mysql from "mysql2/promise";
 import { DatabaseSync } from "node:sqlite";
 var activeDialect = "sqlite";
@@ -329,6 +330,26 @@ async function initDatabase() {
             `ALTER TABLE candidates ADD COLUMN political_party VARCHAR(160) NULL DEFAULT NULL AFTER nagar_nigam_name`
           );
         }
+        const envEmail2 = (process.env.ADMIN_EMAIL || "").trim().toLowerCase();
+        const envPassword2 = (process.env.ADMIN_PASSWORD || "").trim();
+        if (envEmail2 && envPassword2) {
+          const [existingAdmins] = await conn.query(
+            "SELECT id FROM admin_users WHERE email = ?",
+            [envEmail2]
+          );
+          if (existingAdmins.length === 0) {
+            const salt = crypto.randomBytes(16).toString("hex");
+            const derived = crypto.scryptSync(envPassword2, salt, 64).toString("hex");
+            const passwordHash = `${salt}:${derived}`;
+            const now = (/* @__PURE__ */ new Date()).toISOString().slice(0, 19).replace("T", " ");
+            await conn.query(
+              `INSERT INTO admin_users (email, name, password_hash, is_active, last_login_at, created_at, updated_at)
+               VALUES (?, 'Klyia Super Admin', ?, 1, NULL, ?, ?)`,
+              [envEmail2, passwordHash, now, now]
+            );
+            console.log("[db] Seeded initial Super Admin from environment ADMIN_EMAIL:", envEmail2);
+          }
+        }
       } finally {
         conn.release();
       }
@@ -355,6 +376,22 @@ async function initDatabase() {
   const offCols = sqliteDb.prepare(`PRAGMA table_info(offers)`).all();
   if (!offCols.some((col) => col.name === "terms_confirmed")) {
     sqliteDb.exec(`ALTER TABLE offers ADD COLUMN terms_confirmed INTEGER NOT NULL DEFAULT 1`);
+  }
+  const envEmail = (process.env.ADMIN_EMAIL || "").trim().toLowerCase();
+  const envPassword = (process.env.ADMIN_PASSWORD || "").trim();
+  if (envEmail && envPassword && sqliteDb) {
+    const existing = sqliteDb.prepare("SELECT id FROM admin_users WHERE email = ?").get(envEmail);
+    if (!existing) {
+      const salt = crypto.randomBytes(16).toString("hex");
+      const derived = crypto.scryptSync(envPassword, salt, 64).toString("hex");
+      const passwordHash = `${salt}:${derived}`;
+      const now = (/* @__PURE__ */ new Date()).toISOString().slice(0, 19).replace("T", " ");
+      sqliteDb.prepare(
+        `INSERT INTO admin_users (email, name, password_hash, is_active, last_login_at, created_at, updated_at)
+         VALUES (?, 'Klyia Super Admin', ?, 1, NULL, ?, ?)`
+      ).run(envEmail, passwordHash, now, now);
+      console.log("[db] Seeded initial SQLite Super Admin from environment ADMIN_EMAIL:", envEmail);
+    }
   }
   console.log("[db] Connected to embedded relational SQLite database:", dbFilePath);
 }
@@ -428,7 +465,7 @@ async function closeDatabase() {
 }
 
 // server/media.ts
-import crypto from "node:crypto";
+import crypto2 from "node:crypto";
 import { execFile } from "node:child_process";
 import fs2 from "node:fs";
 import path2 from "node:path";
@@ -460,7 +497,7 @@ var storage = multer.diskStorage({
   filename(_req, file, cb) {
     const ext = path2.extname(file.originalname || "").toLowerCase();
     const safeExt = file.fieldname === "photo" ? ALLOWED_PHOTO_EXTS.has(ext) ? ext : ".jpg" : ALLOWED_VIDEO_EXTS.has(ext) ? ext : ".mp4";
-    cb(null, `${crypto.randomUUID()}${safeExt}`);
+    cb(null, `${crypto2.randomUUID()}${safeExt}`);
   }
 });
 var uploadCandidateMedia = multer({
@@ -537,7 +574,7 @@ async function inspectVideoFile(absolutePath, fallbackMime) {
   }
 }
 async function optimizeVideoToMp4(inputAbsolutePath) {
-  const outputFilename = `${crypto.randomUUID()}-opt.mp4`;
+  const outputFilename = `${crypto2.randomUUID()}-opt.mp4`;
   const outputAbsolutePath = path2.join(VIDEOS_DIR, outputFilename);
   await execFileAsync(
     "ffmpeg",
@@ -575,7 +612,7 @@ async function optimizeVideoToMp4(inputAbsolutePath) {
 }
 
 // server/routes.ts
-import crypto3 from "node:crypto";
+import crypto4 from "node:crypto";
 import fs3 from "node:fs";
 import path3 from "node:path";
 import express from "express";
@@ -583,17 +620,17 @@ import rateLimit, { ipKeyGenerator } from "express-rate-limit";
 import QRCode from "qrcode";
 
 // server/security.ts
-import crypto2 from "node:crypto";
+import crypto3 from "node:crypto";
 import { isIP } from "node:net";
 var RAW_SESSION_SECRET = (process.env.SESSION_SECRET || "").trim();
-var TOKEN_SECRET = RAW_SESSION_SECRET || crypto2.randomBytes(32).toString("hex");
+var TOKEN_SECRET = RAW_SESSION_SECRET || crypto3.randomBytes(32).toString("hex");
 var SESSION_ISSUER = "klyia-scan-connect";
 var PARSED_TTL_HOURS = Number.parseInt(process.env.ADMIN_SESSION_TTL_HOURS || "12", 10);
 var SESSION_TTL_HOURS = Number.isFinite(PARSED_TTL_HOURS) && PARSED_TTL_HOURS >= 1 && PARSED_TTL_HOURS <= 72 ? PARSED_TTL_HOURS : 12;
 var TOKEN_TTL_MS = SESSION_TTL_HOURS * 60 * 60 * 1e3;
 function hashPassword(password) {
-  const salt = crypto2.randomBytes(16).toString("hex");
-  const derived = crypto2.scryptSync(password, salt, 64).toString("hex");
+  const salt = crypto3.randomBytes(16).toString("hex");
+  const derived = crypto3.scryptSync(password, salt, 64).toString("hex");
   return `${salt}:${derived}`;
 }
 function verifyPassword(password, storedHash) {
@@ -601,10 +638,10 @@ function verifyPassword(password, storedHash) {
   if (parts.length !== 2) return false;
   const [salt, hexKey] = parts;
   if (!salt || !hexKey) return false;
-  const derived = crypto2.scryptSync(password, salt, 64);
+  const derived = crypto3.scryptSync(password, salt, 64);
   const storedBuf = Buffer.from(hexKey, "hex");
   if (derived.length !== storedBuf.length) return false;
-  return crypto2.timingSafeEqual(derived, storedBuf);
+  return crypto3.timingSafeEqual(derived, storedBuf);
 }
 function createSessionToken(admin) {
   const payload = {
@@ -613,10 +650,10 @@ function createSessionToken(admin) {
     email: admin.email,
     iat: Date.now(),
     exp: Date.now() + TOKEN_TTL_MS,
-    jti: crypto2.randomBytes(8).toString("hex")
+    jti: crypto3.randomBytes(8).toString("hex")
   };
   const encoded = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
-  const sig = crypto2.createHmac("sha256", TOKEN_SECRET).update(encoded).digest("base64url");
+  const sig = crypto3.createHmac("sha256", TOKEN_SECRET).update(encoded).digest("base64url");
   return `${encoded}.${sig}`;
 }
 function verifySessionToken(token) {
@@ -624,10 +661,10 @@ function verifySessionToken(token) {
   if (parts.length !== 2) return null;
   const [encoded, sig] = parts;
   if (!encoded || !sig) return null;
-  const expectedSig = crypto2.createHmac("sha256", TOKEN_SECRET).update(encoded).digest("base64url");
+  const expectedSig = crypto3.createHmac("sha256", TOKEN_SECRET).update(encoded).digest("base64url");
   const sigBuf = Buffer.from(sig);
   const expBuf = Buffer.from(expectedSig);
-  if (sigBuf.length !== expBuf.length || !crypto2.timingSafeEqual(sigBuf, expBuf)) {
+  if (sigBuf.length !== expBuf.length || !crypto3.timingSafeEqual(sigBuf, expBuf)) {
     return null;
   }
   try {
@@ -767,7 +804,7 @@ function createVisitorHash(req) {
   const ip = getClientIp(req);
   const ua = String(req.headers["user-agent"] || "unknown").slice(0, 200);
   const dayIST = getISTDateString();
-  return crypto2.createHash("sha256").update(`${ip}|${ua}|${dayIST}`).digest("hex");
+  return crypto3.createHash("sha256").update(`${ip}|${ua}|${dayIST}`).digest("hex");
 }
 function detectDeviceType(userAgent) {
   const ua = userAgent.toLowerCase();
@@ -801,11 +838,11 @@ function slugifyCandidate(name, wardNumber) {
   return combined.slice(0, 120);
 }
 function generateQrUid() {
-  return `KLY-QR-${crypto2.randomBytes(4).toString("hex").toUpperCase()}`;
+  return `KLY-QR-${crypto3.randomBytes(4).toString("hex").toUpperCase()}`;
 }
 function generateCouponCode(wardNumber) {
   const cleanWard = wardNumber.replace(/[^a-zA-Z0-9]/g, "").toUpperCase().slice(0, 4) || "00";
-  const rand = crypto2.randomBytes(3).toString("hex").toUpperCase();
+  const rand = crypto3.randomBytes(3).toString("hex").toUpperCase();
   return `KLY-W${cleanWard}-${rand}`;
 }
 
@@ -826,9 +863,9 @@ function getEnvAdminCredentials() {
   return { email, password };
 }
 function constantTimeStringMatch(a, b) {
-  const hashA = crypto3.createHash("sha256").update(a).digest();
-  const hashB = crypto3.createHash("sha256").update(b).digest();
-  return crypto3.timingSafeEqual(hashA, hashB);
+  const hashA = crypto4.createHash("sha256").update(a).digest();
+  const hashB = crypto4.createHash("sha256").update(b).digest();
+  return crypto4.timingSafeEqual(hashA, hashB);
 }
 var PRESET_PARTIES = /* @__PURE__ */ new Set([
   "BJP \u2013 Bharatiya Janata Party",
@@ -987,45 +1024,29 @@ function createApiRouter() {
       }
       const envCreds = getEnvAdminCredentials();
       const now = sqlNowUtc();
-      if (envCreds) {
-        const emailMatch = constantTimeStringMatch(email, envCreds.email);
-        const passMatch = constantTimeStringMatch(password, envCreds.password);
-        if (!emailMatch || !passMatch) {
-          res.status(401).json({ error: "Invalid Super Admin credentials." });
-          return;
-        }
-        let admin2 = await db.queryOne(
-          "SELECT id, email, name FROM admin_users WHERE email = ?",
+      if (envCreds && constantTimeStringMatch(email, envCreds.email)) {
+        let existing = await db.queryOne(
+          "SELECT id, password_hash FROM admin_users WHERE email = ?",
           [envCreds.email]
         );
-        if (!admin2) {
+        if (!existing) {
           const passwordHash = hashPassword(envCreds.password);
-          const inserted = await db.execute(
+          await db.execute(
             `INSERT INTO admin_users (email, name, password_hash, is_active, last_login_at, created_at, updated_at)
              VALUES (?, 'Klyia Super Admin', ?, 1, ?, ?, ?)`,
             [envCreds.email, passwordHash, now, now, now]
           );
-          admin2 = { id: inserted.insertId, email: envCreds.email, name: "Klyia Super Admin" };
-        } else {
-          await db.execute("UPDATE admin_users SET last_login_at = ?, updated_at = ? WHERE id = ?", [
-            now,
-            now,
-            admin2.id
-          ]);
         }
-        await logAudit({
-          adminUserId: admin2.id,
-          action: "ADMIN_LOGIN",
-          entityType: "admin_users",
-          entityId: admin2.id,
-          req
-        });
-        const token2 = createSessionToken({ id: Number(admin2.id), email: admin2.email });
-        res.json({ token: token2, admin: { id: Number(admin2.id), email: admin2.email, name: admin2.name } });
-        return;
       }
       const admin = await db.queryOne("SELECT id, email, name, password_hash, is_active FROM admin_users WHERE email = ?", [email]);
-      if (!admin || Number(admin.is_active) !== 1 || !verifyPassword(password, admin.password_hash)) {
+      let passwordValid = false;
+      if (admin && Number(admin.is_active) === 1 && admin.password_hash) {
+        passwordValid = verifyPassword(password, admin.password_hash);
+      }
+      if (!passwordValid && envCreds && constantTimeStringMatch(email, envCreds.email) && constantTimeStringMatch(password, envCreds.password)) {
+        passwordValid = true;
+      }
+      if (!admin || Number(admin.is_active) !== 1 || !passwordValid) {
         res.status(401).json({ error: "Invalid email or password." });
         return;
       }
@@ -1049,6 +1070,49 @@ function createApiRouter() {
     } catch (err) {
       console.error("[login]", err);
       res.status(500).json({ error: "Login failed due to a server error." });
+    }
+  });
+  router.post("/admin/reset-password", authLimiter, async (req, res) => {
+    try {
+      const email = String(req.body?.email || "").trim().toLowerCase();
+      const newPassword = String(req.body?.newPassword || "");
+      const resetSecret = String(req.body?.resetSecret || req.body?.adminPassword || "").trim();
+      const envCreds = getEnvAdminCredentials();
+      const isEnvAuthorized = envCreds && constantTimeStringMatch(email, envCreds.email) && constantTimeStringMatch(resetSecret, envCreds.password);
+      if (!isEnvAuthorized) {
+        res.status(403).json({ error: "Unauthorized password reset request. Provide valid admin credentials." });
+        return;
+      }
+      if (newPassword.length < 8) {
+        res.status(400).json({ error: "New password must be at least 8 characters long." });
+        return;
+      }
+      const admin = await db.queryOne("SELECT id FROM admin_users WHERE email = ?", [email]);
+      const newHash = hashPassword(newPassword);
+      const now = sqlNowUtc();
+      if (!admin) {
+        await db.execute(
+          `INSERT INTO admin_users (email, name, password_hash, is_active, last_login_at, created_at, updated_at)
+           VALUES (?, 'Klyia Super Admin', ?, 1, ?, ?, ?)`,
+          [email, newHash, now, now, now]
+        );
+      } else {
+        await db.execute("UPDATE admin_users SET password_hash = ?, updated_at = ? WHERE id = ?", [
+          newHash,
+          now,
+          admin.id
+        ]);
+      }
+      await logAudit({
+        action: "ADMIN_PASSWORD_RESET",
+        entityType: "admin_users",
+        details: { email },
+        req
+      });
+      res.json({ ok: true, message: "Super Admin password updated successfully." });
+    } catch (err) {
+      console.error("[reset-password]", err);
+      res.status(500).json({ error: "Failed to reset admin password." });
     }
   });
   router.get("/admin/me", requireAdmin, async (req, res) => {
