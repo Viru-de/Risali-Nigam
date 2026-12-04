@@ -2589,8 +2589,12 @@ async function startServer() {
     const appRoot = __dirname;
     const cwd = process.cwd();
     const envFrontendDist = (process.env.FRONTEND_DIST_DIR || "").trim();
-    let distDir = envFrontendDist;
-    if (!distDir) {
+    let distDir = "";
+    if (envFrontendDist) {
+      distDir = path4.resolve(envFrontendDist);
+      console.log(`[server] FRONTEND_DIST_DIR is configured: "${envFrontendDist}" -> using exact absolute path: "${distDir}"`);
+    } else {
+      console.log("[server] WARNING: FRONTEND_DIST_DIR environment variable is not configured.");
       const candidates = [
         path4.resolve(appRoot, "../public_html"),
         path4.resolve(cwd, "../public_html"),
@@ -2604,10 +2608,10 @@ async function startServer() {
     const indexHtmlPath = path4.join(distDir, "index.html");
     const indexExists = fs4.existsSync(indexHtmlPath);
     console.log("[server] Production Startup Diagnostics:");
+    console.log(`  - process.env.FRONTEND_DIST_DIR: ${envFrontendDist || "(not configured)"}`);
     console.log(`  - process.cwd(): ${cwd}`);
-    console.log(`  - application root (__dirname): ${appRoot}`);
-    console.log(`  - FRONTEND_DIST_DIR env: ${envFrontendDist || "(not set)"}`);
-    console.log(`  - resolved frontend directory: ${distDir}`);
+    console.log(`  - __dirname: ${appRoot}`);
+    console.log(`  - selected frontend directory: ${distDir}`);
     console.log(`  - index.html existence: ${indexExists}`);
     app.use(express2.static(distDir, { maxAge: "1d" }));
     app.get("*", (req, res) => {
