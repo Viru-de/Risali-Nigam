@@ -80,20 +80,36 @@ async function startServer(): Promise<void> {
     });
     app.use(vite.middlewares);
   } else {
-    const distDir = path.join(__dirname, 'dist');
+    let distDir = process.env.FRONTEND_DIST_DIR;
+    if (!distDir || !distDir.trim()) {
+      const candidates = [
+        path.join(__dirname, 'dist'),
+        path.resolve(__dirname, 'dist'),
+        path.resolve(__dirname, '../public_html'),
+        path.resolve(__dirname, '../../public_html'),
+        path.resolve(process.cwd(), 'dist'),
+        path.resolve(process.cwd(), '../public_html'),
+        path.resolve(process.cwd(), '../../public_html'),
+      ];
+      distDir = candidates.find((dir) => fs.existsSync(path.join(dir, 'index.html'))) || candidates[0];
+    }
+    const indexHtmlPath = path.join(distDir, 'index.html');
+    const indexExists = fs.existsSync(indexHtmlPath);
+    console.log(`[server] Resolved frontend distDir: ${distDir} (index.html exists: ${indexExists})`);
+
     app.use(express.static(distDir, { maxAge: '1d' }));
     app.get('*', (req, res) => {
       if (req.path.startsWith('/api/') || req.path.startsWith('/health')) {
         return res.status(404).json({ error: 'API route not found' });
       }
-      const indexHtml = path.join(distDir, 'index.html');
-      if (fs.existsSync(indexHtml)) {
-        res.sendFile(indexHtml);
+      if (fs.existsSync(indexHtmlPath)) {
+        res.sendFile(indexHtmlPath);
       } else {
         res.status(503).json({
           error: 'Production build not found. Run npm run build first.',
           path: req.path,
-          distDir,
+          resolvedDistDir: distDir,
+          indexExists: false,
         });
       }
     });
