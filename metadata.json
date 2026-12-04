@@ -1,0 +1,6 @@
+{
+  "name": "Klyia Scan & Connect",
+  "description": "Mobile-first QR campaign management platform for candidate outreach, permanent QR codes, and merchant discount coupons by Klyia Technology.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
