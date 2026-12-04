@@ -5,9 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
-    "start": "node server.ts",
-    "build": "vite build",
-    "preview": "vite preview",
+    "start": "node server.js",
+    "build": "vite build && npx esbuild server.ts --bundle --platform=node --target=node24 --format=esm --outfile=server.js --external:express --external:mysql2 --external:qrcode --external:multer --external:dotenv --external:express-rate-limit --external:vite --external:@vitejs/devtools/config",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
     "db:check": "tsx server/check-db.ts"
@@ -35,6 +34,7 @@
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "autoprefixer": "^10.4.21",
+    "esbuild": "^0.27.0",
     "tailwindcss": "^4.3.3",
     "tsx": "^4.21.0",
     "typescript": "^7.0.2",

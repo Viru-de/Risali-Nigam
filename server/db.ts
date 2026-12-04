@@ -301,8 +301,13 @@ export async function initDatabase(): Promise<void> {
       waitForConnections: true,
       connectionLimit: 10,
       queueLimit: 0,
+      connectTimeout: 10000,
       timezone: 'Z',
       dateStrings: true,
+    });
+
+    (mysqlPool as any).on('error', (err: unknown) => {
+      console.error('[db] MySQL pool error:', err);
     });
 
     // Verify MySQL connectivity and safely create missing tables only (never drops data)
@@ -438,3 +443,23 @@ export async function testDatabaseConnection(): Promise<{
     };
   }
 }
+
+export async function closeDatabase(): Promise<void> {
+  if (mysqlPool) {
+    try {
+      await mysqlPool.end();
+    } catch (e) {
+      console.error('[db] Error closing MySQL pool:', e);
+    }
+    mysqlPool = null;
+  }
+  if (sqliteDb) {
+    try {
+      sqliteDb.close();
+    } catch (e) {
+      console.error('[db] Error closing SQLite db:', e);
+    }
+    sqliteDb = null;
+  }
+}
+

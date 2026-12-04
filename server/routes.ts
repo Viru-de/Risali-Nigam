@@ -141,6 +141,17 @@ export function createApiRouter(): express.Router {
     });
   });
 
+  router.get('/health/db', async (_req, res) => {
+    const check = await testDatabaseConnection();
+    res.status(check.ok ? 200 : 503).json({
+      status: check.ok ? 'connected' : 'disconnected',
+      dialect: check.dialect,
+      connected: check.ok,
+      latencyMs: check.latencyMs,
+      timestamp: new Date().toISOString(),
+    });
+  });
+
   // =========================================================================
   // ADMIN AUTHENTICATION & BOOTSTRAP
   // =========================================================================

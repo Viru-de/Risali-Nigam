@@ -2,7 +2,7 @@ import 'dotenv/config';
 import fs from 'node:fs';
 import path from 'node:path';
 import express from 'express';
-import { initDatabase, testDatabaseConnection } from './server/db.ts';
+import { initDatabase, testDatabaseConnection, closeDatabase } from './server/db.ts';
 import { ensureUploadDirs, UPLOAD_ROOT } from './server/media.ts';
 import { createApiRouter } from './server/routes.ts';
 
@@ -55,6 +55,17 @@ async function startServer(): Promise<void> {
     });
   });
 
+  app.get('/health/db', async (_req, res) => {
+    const check = await testDatabaseConnection();
+    res.status(check.ok ? 200 : 503).json({
+      status: check.ok ? 'connected' : 'disconnected',
+      dialect: check.dialect,
+      connected: check.ok,
+      latencyMs: check.latencyMs,
+      timestamp: new Date().toISOString(),
+    });
+  });
+
   app.use('/api', createApiRouter());
 
   if (!isProd) {
@@ -79,9 +90,21 @@ async function startServer(): Promise<void> {
 
   const parsedPort = Number.parseInt(process.env.PORT || '', 10);
   const port = Number.isFinite(parsedPort) && parsedPort > 0 ? parsedPort : 3000;
-  app.listen(port, '0.0.0.0', () => {
+  const httpServer = app.listen(port, '0.0.0.0', () => {
     console.log(`[server] Klyia Scan & Connect running on http://0.0.0.0:${port}`);
   });
+
+  const shutdown = async (signal: string) => {
+    console.log(`[server] Received ${signal}, shutting down gracefully...`);
+    httpServer.close(async () => {
+      await closeDatabase();
+      console.log('[server] Server closed.');
+      process.exit(0);
+    });
+  };
+
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT', () => shutdown('SIGINT'));
 }
 
 startServer().catch((err) => {
