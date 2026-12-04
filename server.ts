@@ -80,22 +80,27 @@ async function startServer(): Promise<void> {
     });
     app.use(vite.middlewares);
   } else {
+    const appRoot = __dirname;
+    const cwd = process.cwd();
     let distDir = process.env.FRONTEND_DIST_DIR;
     if (!distDir || !distDir.trim()) {
       const candidates = [
-        path.join(__dirname, 'dist'),
-        path.resolve(__dirname, 'dist'),
-        path.resolve(__dirname, '../public_html'),
-        path.resolve(__dirname, '../../public_html'),
-        path.resolve(process.cwd(), 'dist'),
-        path.resolve(process.cwd(), '../public_html'),
-        path.resolve(process.cwd(), '../../public_html'),
+        path.join(appRoot, 'dist'),
+        path.resolve(appRoot, 'dist'),
+        path.resolve(cwd, 'dist'),
+        path.resolve(appRoot, '../public_html'),
+        path.resolve(cwd, '../public_html'),
       ];
-      distDir = candidates.find((dir) => fs.existsSync(path.join(dir, 'index.html'))) || candidates[0];
+      distDir = candidates.find((dir) => fs.existsSync(path.join(dir, 'index.html'))) || path.join(appRoot, 'dist');
     }
     const indexHtmlPath = path.join(distDir, 'index.html');
     const indexExists = fs.existsSync(indexHtmlPath);
-    console.log(`[server] Resolved frontend distDir: ${distDir} (index.html exists: ${indexExists})`);
+
+    console.log('[server] Production Startup Diagnostics:');
+    console.log(`  - process.cwd(): ${cwd}`);
+    console.log(`  - application root (__dirname): ${appRoot}`);
+    console.log(`  - resolved dist directory: ${distDir}`);
+    console.log(`  - whether dist/index.html exists: ${indexExists}`);
 
     app.use(express.static(distDir, { maxAge: '1d' }));
     app.get('*', (req, res) => {
