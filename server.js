@@ -2589,21 +2589,19 @@ async function startServer() {
     const appRoot = __dirname;
     const cwd = process.cwd();
     const envFrontendDist = (process.env.FRONTEND_DIST_DIR || "").trim();
-    let distDir = "";
-    if (envFrontendDist) {
+    let distDir = path4.join(appRoot, "dist");
+    if (envFrontendDist && fs4.existsSync(path4.join(envFrontendDist, "index.html"))) {
       distDir = path4.resolve(envFrontendDist);
-      console.log(`[server] FRONTEND_DIST_DIR is configured: "${envFrontendDist}" -> using exact absolute path: "${distDir}"`);
     } else {
-      console.log("[server] WARNING: FRONTEND_DIST_DIR environment variable is not configured.");
       const candidates = [
-        path4.resolve(appRoot, "../public_html"),
-        path4.resolve(cwd, "../public_html"),
-        path4.resolve(appRoot, "../../public_html"),
         path4.join(appRoot, "dist"),
         path4.resolve(appRoot, "dist"),
         path4.resolve(cwd, "dist")
       ];
-      distDir = candidates.find((dir) => fs4.existsSync(path4.join(dir, "index.html"))) || path4.join(appRoot, "dist");
+      const found = candidates.find((dir) => fs4.existsSync(path4.join(dir, "index.html")));
+      if (found) {
+        distDir = found;
+      }
     }
     const indexHtmlPath = path4.join(distDir, "index.html");
     const indexExists = fs4.existsSync(indexHtmlPath);

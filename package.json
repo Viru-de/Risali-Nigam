@@ -7,6 +7,7 @@
     "dev": "tsx server.ts",
     "start": "node server.js",
     "build": "vite build && npx esbuild server.ts --bundle --platform=node --target=node24 --format=esm --outfile=server.js --external:express --external:mysql2 --external:qrcode --external:multer --external:dotenv --external:express-rate-limit --external:vite --external:@vitejs/devtools/config",
+    "postinstall": "npm run build",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
     "db:check": "tsx server/check-db.ts"
